@@ -803,7 +803,7 @@
      with cache:'reload' refresh the browser's own HTTP cache regardless. */
   /* Shown on the Menu so "did this phone actually update?" has an answer.
      Bump it whenever something is shipped that needs checking on the phone. */
-  var APP_VERSION = '2026-12-21 faster start';
+  var APP_VERSION = '2026-12-21 backup link';
 
   function checkForUpdate() {
     toast('Checking for updates…');
@@ -1171,12 +1171,16 @@
       }
       html += '<div class="btnrow">' +
         '<button class="btn wide" data-act="export">Save a backup file</button></div>' +
+        '<div id="exportready"></div>' +
         '<h3>Working from two devices?</h3>' +
         '<p class="muted small">Save a backup on whichever device was used most ' +
         'recently, then merge that file into the other one. Adds anything new and ' +
         'updates a part number if the file’s copy is newer — never deletes ' +
         'anything, so it’s safe to merge either direction, either order.</p>' +
         '<input type="file" id="mergefile" accept="application/json,.json">' +
+        '<p class="muted small">Or, if the backup was copied as text instead of saved as a ' +
+        'file, paste it here and leave the file boxes empty:</p>' +
+        '<textarea id="pastebackup" rows="3" style="width:100%"></textarea>' +
         '<div class="btnrow" style="margin-top:.75rem">' +
         '<button class="btn wide" data-act="merge-restore">Merge that file in</button></div>' +
         '<h3>Restore</h3>' +
@@ -1193,6 +1197,32 @@
   }
 
   // --------------------------------------------------------------- import
+  /* Used when starting a download from script is ignored (Samsung Internet):
+     a real link he taps himself always counts as a deliberate download, and
+     the text copy needs no file handling at all. */
+  function showExportReady(r) {
+    var host = document.getElementById('exportready');
+    if (!host || !r.blob) return;
+    window.__backupText = r.text;
+    var url = URL.createObjectURL(r.blob);
+    host.innerHTML = '<div class="note"><b>If no download appeared, use one of these:</b></div>' +
+      '<div class="btnrow"><a class="btn wide" id="savelink" href="' + url + '" download="' +
+      esc(r.name) + '">Tap here to save ' + esc(r.name) + '</a></div>' +
+      '<div class="btnrow" style="margin-top:.75rem">' +
+      '<button class="btn wide" data-act="copy-backup">Copy backup as text</button></div>';
+  }
+
+  /* A backup can arrive as a chosen file or as pasted text. */
+  function readBackupInput(fileInputId) {
+    var input = document.getElementById(fileInputId);
+    if (input && input.files && input.files[0]) return Backup.readFile(input.files[0]);
+    var paste = document.getElementById('pastebackup');
+    var text = paste ? paste.value.trim() : '';
+    if (!text) return Promise.resolve(null);
+    try { return Promise.resolve(JSON.parse(text)); }
+    catch (e) { return Promise.reject(new Error('That pasted text is not a complete backup.')); }
+  }
+
   function screenImport() {
     setHead('Import parts', 'Load numbers from scanned notes', true);
     render(
@@ -1504,24 +1534,44 @@
         if (r.cancelled) { toast('Backup not saved — you closed the share window.'); return; }
         return DB.meta('last_backup_at', new Date().toISOString()).then(function () {
           toast(r.shared ? 'Backup shared'
-            : 'Download started: ' + r.name + '. Check your Downloads folder.');
-          route();
+            : 'Download may have started — if not, use the buttons below.');
+          screenBackup().then(function () { if (!r.shared) showExportReady(r); });
         });
       }).catch(fail);
     },
     import: function () {
-      var input = document.getElementById('restore');
-      if (!input.files || !input.files[0]) { toast('Choose a backup file first.'); return; }
-      if (!confirm('Replace everything on this phone with that file?')) return;
-      Backup.readFile(input.files[0])
-        .then(Backup.importAll)
-        .then(function (r) { toast('Restored ' + plural(r.rows, 'row')); go('#/'); })
-        .catch(function (e) { toast(e.message); });
+      readBackupInput('restore').then(function (payload) {
+        if (!payload) { toast('Choose a backup file, or paste the backup text, first.'); return; }
+        if (!confirm('Replace everything on this phone with that backup?')) return;
+        return Backup.importAll(payload)
+          .then(function (r) { toast('Restored ' + plural(r.rows, 'row')); go('#/'); });
+      }).catch(function (e) { toast(e.message); });
+    },
+    'copy-backup': function () {
+      var text = window.__backupText || '';
+      if (!text) { toast('Save a backup file first.'); return; }
+      function showBox() {
+        var host = document.getElementById('exportready');
+        if (!host) return;
+        host.insertAdjacentHTML('beforeend',
+          '<p class="muted small">Copying didn’t work automatically. Press and hold in the box, ' +
+          'choose <b>Select all</b>, then <b>Copy</b>:</p>' +
+          '<textarea id="backuptext" readonly rows="6" style="width:100%"></textarea>');
+        var box = document.getElementById('backuptext');
+        box.value = text; box.focus(); box.select();
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          toast('Copied ' + text.length + ' characters. Paste it into an email to yourself.');
+        }, showBox);
+      } else { showBox(); }
     },
     'merge-restore': function () {
-      var input = document.getElementById('mergefile');
-      if (!input.files || !input.files[0]) { toast('Choose a backup file first.'); return; }
-      Backup.readFile(input.files[0]).then(Backup.mergeAll).then(function (s) {
+      readBackupInput('mergefile').then(function (payload) {
+        if (!payload) { toast('Choose a backup file, or paste the backup text, first.'); return null; }
+        return Backup.mergeAll(payload);
+      }).then(function (s) {
+        if (!s) return;
         var bits = [];
         function bit(n, label) { if (n) bits.push(plural(n, label)); }
         bit(s.models_added, 'new machine');

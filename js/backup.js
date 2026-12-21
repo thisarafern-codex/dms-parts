@@ -51,20 +51,24 @@
             // Backing out of the share sheet is not a backup, and must not
             // quietly download one (or mark "last backup" as done) instead.
             if (err && err.name === 'AbortError') return { cancelled: true, name: name };
-            return saveBlob(blob, name, text.length);
+            return saveBlob(blob, name, text.length, text);
           });
       }
-      return saveBlob(blob, name, text.length);
+      return saveBlob(blob, name, text.length, text);
     });
   }
 
-  function saveBlob(blob, name, bytes) {
+  /* Starting a download from script is not a user tap, and some browsers
+     (Samsung Internet on dad's phone) silently ignore it. So this is only a
+     best effort — the blob and text go back too, and the Backup screen shows
+     a real link to tap plus a copy-as-text option as the dependable routes. */
+  function saveBlob(blob, name, bytes, text) {
     var url = URL.createObjectURL(blob);
     var a = document.createElement('a');
     a.href = url; a.download = name;
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(function () { URL.revokeObjectURL(url); }, 10000);
-    return Promise.resolve({ shared: false, name: name, bytes: bytes });
+    return Promise.resolve({ shared: false, name: name, bytes: bytes, blob: blob, text: text });
   }
 
   /* Replaces everything. Confirmed in the UI before it is ever called. */
