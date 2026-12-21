@@ -6,7 +6,7 @@
    straight back to cache when offline. Everything dad types lives in
    IndexedDB, which this file never touches. */
 
-var VERSION = 'dms-parts-v1';
+var VERSION = 'dms-parts-v2';
 var SHELL = [
   './',
   'index.html',
@@ -27,8 +27,14 @@ self.addEventListener('install', function (e) {
     caches.open(VERSION).then(function (cache) {
       // addAll fails the whole install if any single file 404s; add them
       // individually so one missing icon can't leave the app uninstallable.
+      // cache: 'reload' skips the browser's own HTTP cache (GitHub Pages sends
+      // max-age=600), so a new service worker never precaches stale copies of
+      // the files it was installed to deliver.
       return Promise.all(SHELL.map(function (url) {
-        return cache.add(url).catch(function (err) {
+        return fetch(url, { cache: 'reload' }).then(function (res) {
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          return cache.put(url, res);
+        }).catch(function (err) {
           console.warn('sw: could not cache', url, err);
         });
       }));
@@ -50,6 +56,10 @@ self.addEventListener('fetch', function (e) {
   if (req.method !== 'GET') return;
   var url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+
+  // Check for updates asks for files with ?nocache=… — those must reach the
+  // network, not be answered from the cache this check is trying to refresh.
+  if (url.search.indexOf('nocache=') !== -1) return;
 
   // The seed can change; prefer a fresh copy but never block on the network.
   if (url.pathname.indexOf('seed/') !== -1) {

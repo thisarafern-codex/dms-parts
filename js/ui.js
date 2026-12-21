@@ -803,11 +803,11 @@
      with cache:'reload' refresh the browser's own HTTP cache regardless. */
   /* Shown on the Menu so "did this phone actually update?" has an answer.
      Bump it whenever something is shipped that needs checking on the phone. */
-  var APP_VERSION = '2026-12-21 backup fix';
+  var APP_VERSION = '2026-12-21 update fix';
 
   function checkForUpdate() {
     toast('Checking for updates…');
-    var urls = ['index.html', 'css/app.css', 'js/db.js', 'js/seed.js',
+    var urls = ['./', 'index.html', 'css/app.css', 'js/db.js', 'js/seed.js',
                 'js/backup.js', 'js/importer.js', 'js/ui.js', 'manifest.webmanifest',
                 'seed/models.json'];
     var cachesReady = ('caches' in window)
@@ -817,7 +817,11 @@
     cachesReady.then(function (cacheName) {
       var okCount = 0;
       return Promise.all(urls.map(function (u) {
-        return fetch(u, { cache: 'reload' }).then(function (res) {
+        // ?nocache= makes the service worker step aside (see sw.js) — without it
+        // the worker answers from its cache and "refreshing" just re-saves the
+        // old file, then reloads into it.
+        var bust = u + (u.indexOf('?') < 0 ? '?' : '&') + 'nocache=' + Date.now();
+        return fetch(bust, { cache: 'reload' }).then(function (res) {
           if (!res.ok) return null;
           okCount += 1;
           return cacheName
