@@ -1491,8 +1491,10 @@
     },
     export: function () {
       Backup.download().then(function (r) {
+        if (r.cancelled) { toast('Backup not saved — you closed the share window.'); return; }
         return DB.meta('last_backup_at', new Date().toISOString()).then(function () {
-          toast(r.shared ? 'Backup shared' : 'Saved ' + r.name);
+          toast(r.shared ? 'Backup shared'
+            : 'Download started: ' + r.name + '. Check your Downloads folder.');
           route();
         });
       }).catch(fail);

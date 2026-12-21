@@ -31,13 +31,28 @@
       var name = filename();
 
       // Android's share sheet is the natural place for this — it lets him put
-      // the file in Drive or email it to himself. Fall back to a download.
+      // the file in Drive or email it to himself. Chrome on Android refuses to
+      // share application/json files (its share allow-list is narrow), so try
+      // text/plain too: same bytes and same .json filename, just a type Chrome
+      // accepts. A plain download is the last resort — in an installed
+      // home-screen app it can fail silently, which is why sharing is preferred.
       var file = null;
-      try { file = new File([blob], name, { type: 'application/json' }); } catch (e) {}
-      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      ['application/json', 'text/plain'].some(function (type) {
+        try {
+          var f = new File([blob], name, { type: type });
+          if (navigator.canShare && navigator.canShare({ files: [f] })) { file = f; return true; }
+        } catch (e) {}
+        return false;
+      });
+      if (file) {
         return navigator.share({ files: [file], title: 'DMS Parts backup' })
           .then(function () { return { shared: true, name: name, bytes: text.length }; })
-          .catch(function () { return saveBlob(blob, name, text.length); });
+          .catch(function (err) {
+            // Backing out of the share sheet is not a backup, and must not
+            // quietly download one (or mark "last backup" as done) instead.
+            if (err && err.name === 'AbortError') return { cancelled: true, name: name };
+            return saveBlob(blob, name, text.length);
+          });
       }
       return saveBlob(blob, name, text.length);
     });
