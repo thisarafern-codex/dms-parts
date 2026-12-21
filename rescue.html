@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DMS Parts — rescue backup</title>
+<style>
+  body { font: 20px/1.45 system-ui, sans-serif; margin: 0; padding: 1rem; max-width: 40rem; margin-inline: auto;
+         color: #111; background: #fff; }
+  h1 { font-size: 1.4rem; margin: .2rem 0 1rem; }
+  .note { background: #e8f1fb; border-left: 5px solid #0a548f; padding: .8rem 1rem; margin: 1rem 0; }
+  .warn { background: #fdecea; border-left-color: #b3261e; }
+  .btn { display: block; width: 100%; box-sizing: border-box; text-align: center; padding: 1rem; margin: .8rem 0;
+         font: inherit; font-weight: 700; color: #fff; background: #0a548f; border: 0; border-radius: .6rem;
+         text-decoration: none; }
+  textarea { width: 100%; box-sizing: border-box; font: 16px monospace; }
+  small { color: #444; }
+</style>
+</head>
+<body>
+<h1>DMS Parts — rescue backup</h1>
+<p>This page only <b>reads</b> what is saved in this browser and lets you copy it out. It changes nothing.</p>
+<div id="status" class="note">Looking for your part numbers…</div>
+<div id="actions"></div>
+<script>
+(function () {
+  'use strict';
+  var status = document.getElementById('status'), actions = document.getElementById('actions');
+
+  function say(html, warn) { status.className = 'note' + (warn ? ' warn' : ''); status.innerHTML = html; }
+
+  // Open WITHOUT a version so nothing is upgraded; if the database does not
+  // exist yet, abort the upgrade so this page never creates an empty one.
+  var req = indexedDB.open('dms-parts'), existed = true;
+  req.onupgradeneeded = function () { existed = false; req.transaction.abort(); };
+  req.onerror = function () {
+    if (!existed) say('<b>No part numbers are saved in this browser.</b> They are probably in a different browser ' +
+      '(for example Chrome vs Samsung Internet) — open this same page in the browser you normally use the app in.', true);
+    else say('Could not open the saved data: ' + (req.error && req.error.message), true);
+  };
+  req.onsuccess = function () { read(req.result); };
+
+  function read(db) {
+    var names = Array.prototype.slice.call(db.objectStoreNames);
+    if (!names.length) { say('<b>Nothing saved here yet.</b>', true); return; }
+    var tx = db.transaction(names, 'readonly'), data = {};
+    names.forEach(function (n) {
+      var r = tx.objectStore(n).getAll();
+      r.onsuccess = function () { data[n] = r.result; };
+    });
+    tx.oncomplete = function () { db.close(); show(data); };
+    tx.onerror = function () { say('Could not read the saved data: ' + (tx.error && tx.error.message), true); };
+  }
+
+  function show(data) {
+    var parts = (data.parts || []).length, machines = (data.models || []).length;
+    if (!parts) {
+      say('<b>0 part numbers are saved in this browser.</b> If you expected some, they are in a different browser ' +
+          'from this one — open this page in the browser you normally use the app in.', true);
+      return;
+    }
+    var payload = { format: 'dms-parts-backup', version: 1, exported_at: new Date().toISOString(), data: data };
+    var text = JSON.stringify(payload);
+    var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+    var name = 'dms-parts-rescue-' + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) +
+               '-' + p(d.getHours()) + p(d.getMinutes()) + '.json';
+    var url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+
+    say('<b>Found ' + parts + ' part number' + (parts === 1 ? '' : 's') + '</b> across ' + machines + ' machines. ' +
+        'Use either button below.');
+    actions.innerHTML =
+      '<a class="btn" id="save" href="' + url + '" download="' + name + '">1. Tap to save the backup file</a>' +
+      '<small>Then look in your browser\'s Downloads list or the My Files app.</small>' +
+      '<button class="btn" id="copy" type="button">2. Copy the backup as text</button>' +
+      '<small>Then paste it into a new email to yourself and send it. It is long (' + text.length +
+      ' characters) — that is normal.</small>' +
+      '<div id="box"></div>';
+
+    document.getElementById('copy').addEventListener('click', function () {
+      function manual() {
+        document.getElementById('box').innerHTML =
+          '<p>Copying did not work automatically. Press and hold in the box, choose <b>Select all</b>, then <b>Copy</b>:</p>' +
+          '<textarea id="t" rows="8" readonly></textarea>';
+        var t = document.getElementById('t'); t.value = text; t.focus(); t.select();
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          say('<b>Copied.</b> Now paste it into an email to yourself (press and hold in the message, then Paste).');
+        }, manual);
+      } else { manual(); }
+    });
+  }
+})();
+</script>
+</body>
+</html>
