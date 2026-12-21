@@ -803,7 +803,7 @@
      with cache:'reload' refresh the browser's own HTTP cache regardless. */
   /* Shown on the Menu so "did this phone actually update?" has an answer.
      Bump it whenever something is shipped that needs checking on the phone. */
-  var APP_VERSION = '2026-12-21 update fix';
+  var APP_VERSION = '2026-12-21 faster start';
 
   function checkForUpdate() {
     toast('Checking for updates…');
@@ -1744,17 +1744,27 @@
 
   render('<p class="empty">Getting the machine list ready&hellip;</p>');
   UI2.ensureDefaultAftermarketBrands().catch(function (e) { console.warn('aftermarket brand seed failed:', e); });
-  Seed.ensure(function (msg) { render('<p class="empty">' + esc(msg) + '</p>'); })
-    .then(route)
-    .catch(function (e) {
-      // A failed seed must not leave a blank app — anything already stored
-      // still works offline.
-      console.error(e);
-      DB.count('models').then(function (n) {
-        if (n) { route(); toast('Could not check for updates.'); }
-        else { fail(e); }
-      }).catch(function () { fail(e); });
-    });
+  DB.count('models').then(function (n) {
+    if (n) {
+      // Already set up: open from what is on the phone straight away. Checking
+      // for a newer machine list needs the network, and waiting on it before
+      // showing anything made every launch hang on weak or no signal — exactly
+      // where this app is meant to keep working. Do the check in the
+      // background and only refresh if it actually changed something (and only
+      // if he is still on the home screen, so a form is never wiped mid-typing).
+      route();
+      Seed.ensure().then(function (r) {
+        if (r && !r.skipped && (!location.hash || location.hash === '#/')) route();
+      }).catch(function (e) { console.warn('background seed check failed:', e); });
+      return;
+    }
+    // First ever launch: there is nothing to show until the machine list loads.
+    return Seed.ensure(function (msg) { render('<p class="empty">' + esc(msg) + '</p>'); })
+      .then(route);
+  }).catch(function (e) {
+    console.error(e);
+    fail(e);
+  });
 
   window.route = route;
 })();
