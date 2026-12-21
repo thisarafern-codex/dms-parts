@@ -14,6 +14,7 @@ var SHELL = [
   'js/db.js',
   'js/seed.js',
   'js/backup.js',
+  'js/importer.js',
   'js/ui.js',
   'manifest.webmanifest',
   'icons/icon-192.png',

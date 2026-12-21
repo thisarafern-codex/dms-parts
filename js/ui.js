@@ -801,10 +801,15 @@
      the only check that actually reflects reality. Still degrades cleanly
      with no service worker at all (e.g. this dev sandbox) — the fetches
      with cache:'reload' refresh the browser's own HTTP cache regardless. */
+  /* Shown on the Menu so "did this phone actually update?" has an answer.
+     Bump it whenever something is shipped that needs checking on the phone. */
+  var APP_VERSION = '2026-12-21 backup fix';
+
   function checkForUpdate() {
     toast('Checking for updates…');
     var urls = ['index.html', 'css/app.css', 'js/db.js', 'js/seed.js',
-                'js/backup.js', 'js/ui.js', 'manifest.webmanifest', 'seed/models.json'];
+                'js/backup.js', 'js/importer.js', 'js/ui.js', 'manifest.webmanifest',
+                'seed/models.json'];
     var cachesReady = ('caches' in window)
       ? caches.keys().then(function (names) { return names[0]; })
       : Promise.resolve(null);
@@ -1265,7 +1270,8 @@
       '<span class="title">Check for updates</span>' +
       '<span class="meta">Get the latest version right now, instead of ' +
       'waiting for it to catch up on its own</span></span>' +
-      '<span class="chev">&rsaquo;</span></button></li></ul>');
+      '<span class="chev">&rsaquo;</span></button></li></ul>' +
+      '<p class="muted small">Version: ' + esc(APP_VERSION) + '</p>');
     function row(href, title, meta) {
       return '<li><a class="row" href="' + href + '"><span class="grow">' +
         '<span class="title">' + title + '</span><span class="meta">' + meta + '</span></span>' +
